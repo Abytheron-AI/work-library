@@ -55,7 +55,7 @@ Always offer all three, and only this one question. Use their own names in the e
 tidy "<folder>" --for "Shop" --into "Invoices=invoice*,bill*" --into "Contracts=*contract*" --for "Summer film" --into "Footage=*.mp4" --into "Music=*.mp3"
 ```
 
-`*` is any text and the first folder that fits a file counts. Two `--for` in a row share the same folders. Nested: `--for "Client/Film/Part 2"`, `--into "2026/Tax=tax*"`. Show the plan as a small table (project, folder, files), what stays and why, and "(guess)" where you are not certain. End with: "Is this right, or should something change?" Then stop.
+`*` is any text and the first folder that fits a file counts. Two `--for` in a row share the same folders. Nested: `--for "Client/Film/Part 2"`, `--into "2026/Tax=tax*"`. Always run it before you show a plan, because only the script knows what has to stay. Then show its result as a small table (project, folder, files), never the command itself, what stays and why, and "(guess)" where you are not certain. End with: "Is this right, or should something change?" Then stop.
 
 **4. Do it.** After the yes, the same command with `--apply`. Say in a few lines what moved, that the number of files is the same, what stayed, and that everything can go back.
 
