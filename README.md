@@ -1,4 +1,4 @@
-![Messy files in, sorted out. Eight loose files with names like "final final 2.mp4" become three tidy jobs: Summer video, Family cookbook and Mountain logo.](docs/banner.png)
+![Pencil drawing that moves: a messy pile of files, a plan with a Yes button, then every file flies into its folder. The passwords stay out. At the end everything goes back into the pile.](docs/work-library.gif)
 
 # Work Library
 
