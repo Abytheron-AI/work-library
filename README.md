@@ -1,3 +1,5 @@
+![Messy files in, sorted out. Eight loose files with names like "final final 2.mp4" become three tidy jobs: Summer video, Family cookbook and Mountain logo.](docs/banner.png)
+
 # Work Library
 
 **A skill that teaches your AI assistant to sort your files, carefully.** It looks at the mess, shows you a plan, asks, and then files everything by job. You can find every file again, and you can put everything back.
@@ -94,5 +96,7 @@ It can also copy your library to another drive as a backup, and check a project 
 ## Help make it better
 
 Ideas, examples for other jobs and bug reports are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. If you found a security problem, see [SECURITY.md](SECURITY.md).
+
+If it helped you, give it a star. That way more people with messy files can find it.
 
 Made by [Abytheron](https://abytheron.com). Free to use under the [MIT licence](LICENSE).
