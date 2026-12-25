@@ -1,0 +1,12 @@
+{
+  "name": "abytheron",
+  "owner": { "name": "Abytheron" },
+  "description": "Skills by Abytheron",
+  "plugins": [
+    {
+      "name": "work-library",
+      "source": "./",
+      "description": "Teaches your AI assistant to sort your files carefully: it shows a plan, asks first, files by job, finds everything again and can put it all back."
+    }
+  ]
+}

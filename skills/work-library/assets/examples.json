@@ -1,0 +1,47 @@
+{
+  "types": {
+    "Videos": [".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"],
+    "Images": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".tif", ".tiff", ".bmp", ".avif"],
+    "Raw photos": [".cr2", ".cr3", ".nef", ".arw", ".dng", ".raf", ".orf", ".rw2"],
+    "Design files": [".psd", ".ai", ".fig", ".sketch", ".xd", ".indd", ".afdesign", ".afphoto", ".eps", ".svg"],
+    "Documents": [".pdf", ".doc", ".docx", ".odt", ".rtf", ".pages", ".ppt", ".pptx", ".key", ".odp", ".epub"],
+    "Data": [".xls", ".xlsx", ".csv", ".tsv", ".ods", ".json", ".parquet", ".sqlite", ".db"],
+    "Audio": [".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac", ".aiff"],
+    "3D files": [".blend", ".glb", ".gltf", ".fbx", ".obj", ".stl", ".usdz", ".hdr", ".exr", ".3mf", ".step"],
+    "Text": [".txt", ".md", ".srt", ".vtt", ".html", ".htm", ".url"],
+    "Code": [".py", ".js", ".ts", ".tsx", ".jsx", ".sh", ".ps1", ".bat", ".ipynb", ".sql", ".css", ".go", ".rs", ".java", ".c", ".cpp", ".php", ".rb"],
+    "Archives": [".zip", ".rar", ".7z", ".tar", ".gz"]
+  },
+  "examples": {
+    "creator": {
+      "for": "videos, reels, design, social media",
+      "kinds": ["Videos and reels", "Images and designs", "Writing", "Websites and apps", "Other work"],
+      "inside": ["Prompts", "Subtitles"]
+    },
+    "photographer": {
+      "for": "photo shoots and clients",
+      "kinds": ["Client shoots", "Personal shoots", "Prints and albums", "Other work"],
+      "inside": ["Selects", "Delivered"]
+    },
+    "developer": {
+      "for": "software, side projects, open source",
+      "kinds": ["Apps and websites", "Libraries and tools", "Experiments", "Client work", "Other work"],
+      "inside": ["Decisions", "Prompts"]
+    },
+    "business": {
+      "for": "small companies, freelancers, offices",
+      "kinds": ["Clients", "Products and services", "Marketing", "Operations", "Other work"],
+      "inside": ["Meetings", "Delivered"]
+    },
+    "student": {
+      "for": "school, university, research, courses",
+      "kinds": ["Courses", "Assignments", "Research", "Applications", "Other work"],
+      "inside": ["Sources", "Handed in"]
+    },
+    "personal": {
+      "for": "home, family, hobbies, travel",
+      "kinds": ["Home", "Family", "Travel", "Hobbies", "Other"],
+      "inside": []
+    }
+  }
+}

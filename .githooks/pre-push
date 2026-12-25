@@ -1,0 +1,15 @@
+#!/bin/sh
+# Rule 1: secrets are never published. The same check as before a commit, for every push.
+root=$(git rev-parse --show-toplevel) || exit 1
+gitdir=$(git rev-parse --git-common-dir) || exit 1
+words="$gitdir/private-words.txt"
+for py in python3 python py; do
+  if "$py" -c "import sys; sys.exit(sys.version_info < (3, 9))" >/dev/null 2>&1; then
+    if [ -f "$words" ]; then set -- --words "$words"; else set --; fi
+    "$py" -B "$root/skills/work-library/scripts/library.py" safe "$root" "$@" && exit 0
+    echo "Stopped by the secret guard. Nothing was committed or pushed." >&2
+    exit 1
+  fi
+done
+echo "Python 3.9 or newer is needed for the secret guard. Nothing was committed or pushed." >&2
+exit 1

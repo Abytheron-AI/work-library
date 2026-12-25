@@ -1,0 +1,26 @@
+# Secrets: never published
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.kdbx
+*.keystore
+*secret*.json
+*credential*
+*token*.txt
+*recovery*code*
+
+# Local files
+__pycache__/
+*.py[co]
+.DS_Store
+Thumbs.db
+desktop.ini
+.claude/
+.vscode/
+.idea/
+*.skill
+*.zip
