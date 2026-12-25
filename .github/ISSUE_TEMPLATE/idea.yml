@@ -4,9 +4,9 @@ labels: [enhancement]
 body:
   - type: textarea
     id: problem
-    attributes: {label: What is hard for you today?}
+    attributes: {label: "What is hard for you today?"}
     validations: {required: true}
   - type: textarea
     id: idea
-    attributes: {label: What would help?, description: This skill stays small and only arranges files.}
+    attributes: {label: "What would help?", description: "This skill stays small and only arranges files."}
     validations: {required: true}
