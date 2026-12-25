@@ -1,0 +1,12 @@
+name: An idea
+description: Something that would make sorting files easier
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: {label: What is hard for you today?}
+    validations: {required: true}
+  - type: textarea
+    id: idea
+    attributes: {label: What would help?, description: This skill stays small and only arranges files.}
+    validations: {required: true}

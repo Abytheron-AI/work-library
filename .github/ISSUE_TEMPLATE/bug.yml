@@ -1,0 +1,18 @@
+name: Something went wrong
+description: A file is in the wrong place, an error, or anything unexpected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please do not post passwords, keys or private file names. Made-up names are fine. For a security problem use the Security tab.
+  - type: textarea
+    id: what
+    attributes: {label: What happened, and what did you expect?}
+    validations: {required: true}
+  - type: textarea
+    id: said
+    attributes: {label: What did you say to your assistant?}
+  - type: input
+    id: tools
+    attributes: {label: Which assistant and which computer?, placeholder: "for example: Codex on a Mac"}
+    validations: {required: true}
