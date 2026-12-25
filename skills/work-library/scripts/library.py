@@ -440,7 +440,8 @@ def cmd_scan(a):
         marks = PROJECT_MARKS & set(files + dirs)
         if marks and here != root:
             projects.append(f"{rel} ({sorted(marks)[0]})")
-        dirs[:] = [x for x in dirs if x not in SKIP and not (here / x).is_symlink()]
+        dirs[:] = sorted(x for x in dirs if x not in SKIP and not (here / x).is_symlink())
+        files.sort()  # the same order on every computer
         top = rel.parts[0] if rel.parts else "(loose files)"
         if sum(bool(re.search(r"\d{3,}\.\w+$", f)) for f in files) > 50:
             seq.append(f"{rel}: {len(files)} numbered files")
