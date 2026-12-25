@@ -16,7 +16,7 @@ class Base(unittest.TestCase):
         self.t = tempfile.TemporaryDirectory()
         self.tmp = Path(self.t.name).resolve()
         self.lib = self.tmp / "My Library & Söhne"
-        self.assertEqual(run("init", self.lib, "--example", "creator")[0], 0)
+        self.assertEqual(run("init", self.lib, "--style", "project", "--names", "date", "--example", "creator", "--inbox")[0], 0)
         self.src = self.tmp / "old"
         self.src.mkdir()
 
@@ -64,15 +64,17 @@ class Tests(Base):
         self.assertEqual(self.names("a.mp4"), [])
 
     def test_all_examples(self):
-        self.assertEqual(run("init", self.tmp / "plain")[0], 0)
+        self.assertEqual(run("init", self.tmp / "plain", "--style", "type")[0], 0)
+        self.assertFalse([p for p in (self.tmp / "plain").iterdir() if p.is_dir()])  # no inbox unless it was wanted
+        self.assertEqual(run("sort", "--library", self.tmp / "plain")[0], 0)
         for p in json.loads((L.ASSETS / "examples.json").read_text("utf-8"))["examples"]:
-            self.assertEqual(run("init", self.tmp / p, "--example", p)[0], 0)
+            self.assertEqual(run("init", self.tmp / p, "--style", "project", "--example", p)[0], 0)
 
     def test_init_refuses_used_folder(self):
         self.file("mine.txt")
-        self.assertEqual(run("init", self.src)[0], 1)
+        self.assertEqual(run("init", self.src, "--style", "project")[0], 1)
         self.assertEqual([p.name for p in self.src.iterdir()], ["mine.txt"])
-        self.assertEqual(run("init", self.lib)[0], 1)
+        self.assertEqual(run("init", self.lib, "--style", "own")[0], 1)
 
     def test_job_and_finished(self):
         self.assertEqual(self.do("new", 'Best: "video"?', "--kind", "videos and reels", "--status", "Making")[0], 0)
@@ -193,6 +195,109 @@ class Tests(Base):
     def test_name_with_ending(self):
         self.do("add", self.file("x.MD"), "--name", "Chapter 1.md")
         self.assertEqual(len(self.names("Chapter 1.md")), 1); self.assertEqual(self.names("md.md"), [])
+
+    def nest(self):
+        """Clients with projects inside, a project in a project, a code project and an editing project."""
+        r = self.tmp / "All projects"
+        for f in ("Client A/Logo job/logo.png", "Client A/Logo job/offer.pdf", "Client A/Logo job/old/logo.png", "Client A/Website/shot.png", "Client A/Website/package.json", "Client A/Website/docs/a.pdf", "Client A/Website/docs/b.png",
+                  "Client B/Film/boat.png", "Client B/Film/cut.mp4", "Client B/Film/images/first.png", "Client B/Film/part 2/boat.png", "Client B/Film/part 2/notes.txt", "Client B/Film/part 2/passwords.txt",
+                  "Client B/Edit/film.prproj", "Client B/Edit/a.png", "Client B/Edit/b.mp4", "Client B/empty/Images/.keep"):
+            (r / f).parent.mkdir(parents=True, exist_ok=True); (r / f).write_text(f)
+        (r / "Client B/empty/Images/.keep").unlink()
+        return r
+
+    def everything(self, r):
+        return {p.relative_to(r).as_posix(): p.read_bytes() if p.is_file() else None for p in r.rglob("*") if ".library" not in p.parts and p.name not in (L.CONFIG, L.FILE_LIST)}
+
+    def test_tidy_inside_each_project(self):
+        r = self.nest(); before = self.everything(r)
+        self.assertEqual(run("init", r, "--style", "inside")[0], 0)
+        c, o = run("tidy", r, "--nested", "--library", r)
+        self.assertEqual(c, 0, o); self.assertIn("PLAN ONLY", o); self.assertEqual(before, self.everything(r))
+        self.assertEqual(run("tidy", r, "--nested", "--apply", "--library", r)[0], 0)
+        now = self.everything(r)
+        for f in ("Client A/Logo job/Images/logo.png", "Client A/Logo job/Documents/offer.pdf", "Client A/Logo job/old/logo.png", "Client A/Website/shot.png", "Client A/Website/docs/a.pdf", "Client B/Film/images/first.png",
+                  "Client B/Film/Videos/cut.mp4", "Client B/Film/part 2/Images/boat.png", "Client B/Film/part 2/Text/notes.txt", "Client B/Film/part 2/passwords.txt", "Client B/Edit/a.png"):
+            self.assertIn(f, now)
+        self.assertTrue((r / "Client B/Film/images/boat.png").exists())  # an existing folder is used, whatever its capital letters
+        for f, data in now.items():  # nothing ever leaves its own project
+            if data: self.assertEqual(Path(f).parts[:2], Path(data.decode()).parts[:2])
+        self.assertIn("0 file(s) in 0", run("tidy", r, "--nested", "--library", r)[1])
+        self.assertIn("Film", run("where", "cut.mp4", "--library", r)[1])
+        self.assertEqual(run("undo", "--all", "--apply", "--library", r)[0], 0)
+        self.assertEqual(before, self.everything(r))  # also the folder that was empty before is still there
+
+    def test_tidy_one_project_only(self):
+        r = self.nest(); run("init", r, "--style", "inside", "--call", "Images=Fotos")
+        run("tidy", "Client B/Film", "--apply", "--library", r)
+        self.assertTrue((r / "Client B/Film/Fotos/boat.png").exists()); self.assertTrue((r / "Client B/Film/part 2/boat.png").exists()); self.assertTrue((r / "Client A/Logo job/logo.png").exists())
+        self.assertEqual(run("tidy", "Client A/Website", "--library", r)[0], 1); self.assertEqual(run("tidy", self.src, "--library", r)[0], 1)
+        self.assertIn("film.prproj", run("tidy", "Client B/Edit", "--library", r)[1])
+
+    def test_style_must_be_chosen(self):
+        with self.assertRaises(SystemExit):
+            run("init", self.tmp / "x")
+        self.assertFalse((self.tmp / "x").exists())
+
+    def test_own_way(self):
+        r = self.nest(); before = self.everything(r); run("init", r, "--style", "own")
+        self.assertEqual(run("add", r / "Client B/Film/boat.png", "--to", "Photos/2026", "--apply", "--library", r)[0], 0)
+        self.assertTrue((r / "Photos/2026/boat.png").exists()); self.assertFalse((r / "Client B/Film/boat.png").exists())
+        f = self.file("new.png"); run("add", f, "--to", "Photos", "--apply", "--library", r); self.assertTrue(f.exists())
+        for bad in ("../out", "C:/out", "/out"):
+            self.assertEqual(run("add", f, "--to", bad, "--library", r)[0], 1, bad)
+        run("undo", "--all", "--apply", "--library", r); self.assertEqual(before, self.everything(r))
+
+    def test_by_type(self):
+        r = self.tmp / "By type"; run("init", r, "--style", "type"); run("add", self.file("a.png"), "--apply", "--library", r)
+        self.assertTrue((r / "Images" / "a.png").exists()); self.assertEqual(run("new", "X", "--kind", "Y", "--library", r)[0], 1)
+
+    def test_similar_names_are_not_a_typo(self):
+        for a, b in (("Client A", "Client B"), ("Part 1", "Part 2"), ("Year 2025", "Year 2026")):
+            self.assertEqual(self.do("new", "x" + a, "--kind", a)[0], 0); self.assertEqual(self.do("new", "x" + b, "--kind", b)[0], 0, b)
+
+    def test_files_that_belong_together(self):
+        r = self.tmp / "p"; r.mkdir()
+        for n in ("film.mp4", "film.en.srt", "IMG_1.heic", "IMG_1.MOV", "shot.cr2", "shot.xmp", "alone.srt", "song.mp3"): (r / n).write_text(n)
+        for i in range(60): (r / f"frame_{i:04}.png").write_text(str(i))
+        run("init", r, "--style", "inside"); o = run("tidy", r, "--apply", "--library", r)[1]
+        for n in ("Videos/film.mp4", "Videos/film.en.srt", "Images/IMG_1.heic", "Images/IMG_1.MOV", "Raw photos/shot.xmp", "Text/alone.srt", "Audio/song.mp3", "frame_0007.png"):
+            self.assertTrue((r / n).exists(), n)
+        self.assertIn("numbered", o)
+
+    def test_folder_was_renamed(self):
+        r = self.nest(); before = self.everything(r); run("init", r, "--style", "inside"); run("tidy", r, "--nested", "--apply", "--library", r)
+        q = self.tmp / "New name"; r.rename(q)
+        self.assertIn("cut.mp4", run("where", "cut", "--library", q)[1]); self.assertNotIn("Cannot find", run("check", "--library", q)[1])
+        self.assertEqual(run("undo", "--all", "--apply", "--library", q)[0], 0); self.assertEqual(before, self.everything(q))
+
+    def test_user_keeps_working_then_goes_back(self):
+        r = self.nest(); run("init", r, "--style", "inside"); run("tidy", r, "--nested", "--apply", "--library", r)
+        (r / "Client A/Logo job/Images/later.png").write_text("later"); (r / "Client A/Logo job/logo.png").write_text("another")
+        run("undo", "--all", "--apply", "--library", r)
+        self.assertEqual((r / "Client A/Logo job/Images/later.png").read_text(), "later"); self.assertEqual((r / "Client A/Logo job/logo.png").read_text(), "another")
+        self.assertEqual((r / "Client A/Logo job/logo (2).png").read_text(), "Client A/Logo job/logo.png")
+
+    def test_open_file_does_not_stop_the_rest(self):
+        r = self.nest(); run("init", r, "--style", "inside"); real = shutil.move
+        def move(s, d):
+            if s.endswith("boat.png"): raise PermissionError(13, "in use")
+            return real(s, d)
+        with unittest.mock.patch.object(L.shutil, "move", move):
+            c, o = run("tidy", r, "--nested", "--apply", "--library", r)
+        self.assertEqual(c, 0); self.assertIn("maybe it is open", o); self.assertTrue((r / "Client B/Film/boat.png").exists()); self.assertTrue((r / "Client A/Logo job/Images/logo.png").exists())
+        self.assertNotIn("Cannot find", run("check", "--library", r)[1])
+
+    def test_change_the_style(self):
+        r = self.nest(); before = self.everything(r); run("init", r, "--style", "inside"); run("tidy", r, "--nested", "--apply", "--library", r)
+        self.assertEqual(run("init", r, "--style", "own", "--again")[0], 1); run("undo", "--all", "--apply", "--library", r)
+        self.assertEqual(run("init", r, "--style", "own", "--again")[0], 0); self.assertEqual(before, self.everything(r))
+
+    def test_no_library_in_a_library_or_code(self):
+        r = self.nest(); run("init", r, "--style", "inside")
+        self.assertEqual(run("init", r / "Client B", "--style", "inside")[0], 1); self.assertFalse((r / "Client B" / L.CONFIG).exists())
+        self.assertEqual(run("init", Path.home(), "--style", "inside")[0], 1)
+        q = self.tmp / "code"; q.mkdir(); (q / "package.json").write_text("{}"); self.assertEqual(run("init", q, "--style", "inside")[0], 1)
 
     def test_library_is_ignored_by_git(self):
         self.assertIn("\n*\n", (self.lib / ".gitignore").read_text("utf-8"))

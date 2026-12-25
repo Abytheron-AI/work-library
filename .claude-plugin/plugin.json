@@ -1,7 +1,7 @@
 {
   "name": "work-library",
-  "version": "1.0.0",
-  "description": "Teaches your AI assistant to sort your files carefully: it shows a plan, asks first, files by job, finds everything again and can put it all back.",
+  "version": "1.1.0",
+  "description": "Teaches your AI assistant to sort your files carefully: it asks how you like it, shows a plan first, never mixes projects, finds everything again and can put it all back.",
   "author": { "name": "Abytheron", "url": "https://abytheron.com" },
   "homepage": "https://github.com/Abytheron-AI/work-library",
   "license": "MIT",

@@ -2,56 +2,69 @@
 
 # Work Library
 
-**A skill that teaches your AI assistant to sort your files, carefully.** It looks at the mess, shows you a plan, asks, and then files everything by job. You can find every file again, and you can put everything back.
+**A skill that teaches your AI assistant to sort your files, carefully.** It looks at the mess, asks how you like it, shows you a plan, and only then arranges everything. You can find every file again, and you can put everything back.
 
 There is no app to open. You just talk to the AI assistant you already use.
 
 ## What it looks like
 
-> **You:** My files are a mess. Can you help me sort them?
+> **You:** My projects folder is a mess. Can you help me sort it?
 >
-> **Assistant:** I looked at your Downloads folder and changed nothing. I see two jobs, a summer video and a cookbook. This is my plan:
+> **Assistant:** I looked and changed nothing. You have two clients with three projects. How would you like it?
 >
-> | File | Goes to | New name |
+> **A.** Keep your projects and tidy up inside each one *(I would take this one)*
+> **B.** A new library, sorted by project
+> **C.** A new library, sorted by file type
+> **D.** Your own way: tell me, or show me a folder you like
+>
+> **You:** A
+>
+> **Assistant:** This is my plan:
+>
+> | Project | File | Goes to |
 > |---|---|---|
-> | IMG_4471.png | Summer video / Images | Summer video cover |
-> | final final 2.mp4 | Summer video / Videos | Summer video - final |
-> | cover new new.png | Family cookbook / Images | Cookbook cover |
+> | Logo job | logo.png | Logo job / Images |
+> | Logo job | offer.pdf | Logo job / Documents |
+> | Summer film | boat.png | Summer film / Images |
 >
-> `passwords.txt` stays out, because it looks private. Your old files stay where they are. Is this right, or should something go to a different place?
+> `passwords.txt` stays where it is, because it looks private. The website stays as it is, because moving its files would break it. Is this right, or should something change?
 >
-> **You:** Yes, but call the last one "Front page".
+> **You:** Yes, but call the folder "Photos".
 
 Other things you can say:
 
 - *"This is the final version, file it."*
 - *"Where did my logo go?"*
 - *"Undo that."* or *"Put everything back as it was."*
-- *"Start a new job for the winter video."*
+- *"New files came into the summer film, tidy them up."*
 
-## Before and after
+## Four ways, you choose
+
+**A. Inside each project.** Every project keeps its own files, also a project inside a project. Nothing is mixed.
 
 ```text
-Downloads                          My Library
-├── IMG_4471.png                   ├── Works
-├── final final 2.mp4              │   ├── Videos
-├── cover new new.png              │   │   └── 2026-06-01 Summer video
-└── passwords.txt                  │   │       ├── ABOUT.md
-                                   │   │       ├── Images
-                                   │   │       └── Videos
-                                   │   └── Books
-                                   │       └── 2026-06-01 Family cookbook
-                                   │           ├── ABOUT.md
-                                   │           └── Images
-                                   ├── Finished
-                                   │   └── Videos
-                                   ├── Inbox
-                                   └── Where files went.csv
+Before                             After
+Client B                           Client B
+└── Summer film                    └── Summer film
+    ├── boat.png                       ├── Images
+    ├── cut.mp4                        │   └── boat.png
+    ├── cut.srt                        ├── Videos
+    └── Part 2                         │   ├── cut.mp4
+        ├── beach.png                  │   └── cut.srt
+        └── notes.txt                  └── Part 2
+                                           ├── Images
+                                           │   └── beach.png
+                                           └── Text
+                                               └── notes.txt
 ```
 
-This is only an example. **Your library will look different, because it grows with your work.** The assistant uses your own words and language, and there are no empty folders: "Audio" appears with your first audio file.
+**B. A new library by project.** For one big heap of files. Each job gets its own folder.
 
-Everything for one job is together in `Works`. Finished files of all jobs are also in `Finished`, sorted by type.
+**C. A new library by file type.** All images together, all videos together.
+
+**D. Your own way.** Describe it, or show a folder you like.
+
+It asks once and remembers your answer. It uses your own words and language, keeps your file names, and never makes empty folders.
 
 ## Install
 
@@ -78,8 +91,9 @@ You need Python 3.9 or newer. There is nothing else to install. Then tell your a
 
 - **It asks first.** You see where each file is now and where it will go, and how much space it needs. You can correct it. Nothing happens before your yes.
 - **You can always find a file.** A list shows the old and the new place of every file.
-- **You can go back.** Undo the last step, or put everything back as it was before.
-- **It never deletes and never overwrites.** Files are copied. Only files in the library's own inbox are moved, and only when you agree.
+- **You can go back.** Undo the last step, or put everything back where it was. Only a small settings file and the list stay.
+- **It never deletes and never overwrites.** With A, files move inside their own project. With B and C they are copied, and the old ones stay.
+- **It knows what must not move.** Code projects, folders of editing programs and picture series stay as they are. Subtitles stay with their film.
 - **It leaves private files out.** Names and contents that look like passwords, keys or ID papers are stopped.
 - **It stays on your computer.** The script does not use the internet. Your assistant sees the file names and texts it works with, as in any chat.
 
