@@ -9,4 +9,6 @@
 7. Nothing about a person's files changes before they saw the plan and said yes. Every change is written down first and can be undone.
 8. Run `python tests/test_library.py` after each change.
 9. The skill is for every AI assistant. Do not write it for one product.
-10. It only arranges files. No calendars, dashboards or other extras.
+10. Understand first, then arrange. Never sort by file ending as the default, and never move anything inside a code project.
+11. Keep it cheap for people with a small plan: `SKILL.md` below 9 KB, rare cases in `references/more.md`, short script output, few commands.
+12. It only arranges files. No calendars, dashboards or other extras.

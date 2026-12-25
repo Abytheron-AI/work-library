@@ -6,7 +6,7 @@
     {
       "name": "work-library",
       "source": "./",
-      "description": "Teaches your AI assistant to sort your files carefully: it asks how you like it, shows a plan first, never mixes projects, finds everything again and can put it all back."
+      "description": "Teaches your AI assistant to sort your files carefully: it understands what each folder is for, asks how you like it, shows a plan first, never mixes projects, finds everything again and can put it all back."
     }
   ]
 }

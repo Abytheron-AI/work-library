@@ -1,16 +1,21 @@
 {
   "types": {
-    "Videos": [".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"],
+    "Videos": [".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".wmv", ".flv", ".3gp", ".mpg", ".mts"],
     "Images": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".tif", ".tiff", ".bmp", ".avif"],
     "Raw photos": [".cr2", ".cr3", ".nef", ".arw", ".dng", ".raf", ".orf", ".rw2"],
-    "Design files": [".psd", ".ai", ".fig", ".sketch", ".xd", ".indd", ".afdesign", ".afphoto", ".eps", ".svg"],
-    "Documents": [".pdf", ".doc", ".docx", ".odt", ".rtf", ".pages", ".ppt", ".pptx", ".key", ".odp", ".epub"],
-    "Data": [".xls", ".xlsx", ".csv", ".tsv", ".ods", ".json", ".parquet", ".sqlite", ".db"],
-    "Audio": [".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac", ".aiff"],
-    "3D files": [".blend", ".glb", ".gltf", ".fbx", ".obj", ".stl", ".usdz", ".hdr", ".exr", ".3mf", ".step"],
+    "Design files": [".psd", ".ai", ".fig", ".sketch", ".xd", ".indd", ".afdesign", ".afphoto", ".eps", ".svg", ".cdr", ".afpub"],
+    "Documents": [".pdf", ".doc", ".docx", ".odt", ".rtf", ".pages", ".ppt", ".pptx", ".key", ".odp", ".epub", ".mobi", ".azw3", ".djvu", ".dotx", ".one"],
+    "Data": [".xls", ".xlsx", ".csv", ".tsv", ".ods", ".json", ".parquet", ".sqlite", ".db", ".numbers", ".xml", ".ofx", ".qif", ".sav", ".dta", ".rds", ".bib", ".xlsm", ".xlsb", ".accdb", ".mdb"],
+    "Audio": [".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac", ".aiff", ".opus", ".wma", ".amr", ".mid", ".midi"],
+    "3D files": [".blend", ".glb", ".gltf", ".fbx", ".obj", ".stl", ".usdz", ".hdr", ".exr", ".3mf", ".step", ".stp", ".skp", ".ifc", ".rvt", ".gcode", ".f3d"],
     "Text": [".txt", ".md", ".srt", ".vtt", ".html", ".htm", ".url"],
     "Code": [".py", ".js", ".ts", ".tsx", ".jsx", ".sh", ".ps1", ".bat", ".ipynb", ".sql", ".css", ".go", ".rs", ".java", ".c", ".cpp", ".php", ".rb"],
-    "Archives": [".zip", ".rar", ".7z", ".tar", ".gz"]
+    "Archives": [".zip", ".rar", ".7z", ".tar", ".gz"],
+    "Drawings": [".dwg", ".dxf"],
+    "Emails and calendar": [".eml", ".msg", ".ics", ".vcf", ".mbox"],
+    "Fonts": [".ttf", ".otf", ".woff", ".woff2"],
+    "Maps": [".kml", ".kmz", ".gpx", ".geojson", ".shp"],
+    "Programs": [".exe", ".msi", ".dmg", ".pkg", ".apk", ".iso", ".deb", ".appimage"]
   },
   "examples": {
     "creator": {

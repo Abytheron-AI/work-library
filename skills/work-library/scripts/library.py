@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Work Library: keep every kind of work sorted. Python 3.9+, no packages, no network.
 
-This program never deletes a file. Files are copied. Only files that already lie in the
-library's own inbox can be moved, and every change can be undone.
+This program never deletes a file. Files from elsewhere are copied, files move only inside the
+folder the user asked to arrange, and every change can be undone.
 """
-import argparse, csv, datetime as dt, difflib, filecmp, hashlib, io, json, os, re, shutil, subprocess, sys
+import argparse, csv, datetime as dt, difflib, filecmp, fnmatch, hashlib, io, json, os, re, shutil, subprocess, sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -14,14 +14,25 @@ CONFIG = "library.json"
 FILE_LIST = "Where files went.csv"
 STATUSES = ["Making", "Check", "Idea", "Paused", "Finished", "Published"]
 SCRATCH = "Work files (can be deleted)"
-LINKED = {".prproj", ".aep", ".drp", ".veg", ".kdenlive", ".fcpxml", ".mlt", ".blend", ".ma", ".mb", ".c4d", ".max", ".gltf", ".indd", ".als", ".flp", ".rpp", ".aup3", ".ptx",
-          ".tex", ".html", ".htm", ".lrcat", ".sln", ".unity", ".uproject", ".godot", ".dll"}
-# Small files that only work next to the file with the same name: subtitles, photo edits, materials.
-BESIDE = {".srt", ".vtt", ".ass", ".lrc", ".xmp", ".aae", ".thm", ".mtl", ".cue"}
+LINKED = {".prproj", ".aep", ".drp", ".veg", ".kdenlive", ".fcpxml", ".mlt", ".wfp", ".sesx", ".blend", ".ma", ".mb", ".c4d", ".max", ".3dm", ".gltf", ".indd", ".qxp", ".sla", ".afpub",
+          ".als", ".flp", ".rpp", ".aup3", ".ptx", ".cpr", ".tex", ".html", ".htm", ".lrcat", ".dll", ".dwg", ".dxf", ".rvt", ".skp", ".sldasm", ".sldprt", ".slddrw", ".iam", ".ipt", ".f3d",
+          ".qgz", ".qgs", ".mxd", ".aprx", ".xlsm", ".xlsb", ".accdb", ".mdb", ".qbw", ".gnucash", ".sdlproj", ".pst", ".ost"}
+# Small files that only work next to the file with the same name: subtitles, photo edits, materials, parts of a map.
+BESIDE = {".srt", ".vtt", ".ass", ".lrc", ".xmp", ".aae", ".thm", ".mtl", ".cue", ".shx", ".dbf", ".prj", ".cpg", ".sbn", ".sbx"}
 SKIP = {"node_modules", ".git", "__pycache__", ".venv", "venv", "env", "site-packages", ".next", ".cache", "$RECYCLE.BIN",
         "System Volume Information", ".Trash", "Library.photoslibrary"}
-PROJECT_MARKS = {".git", "package.json", "pyproject.toml", "Cargo.toml", "go.mod", "pom.xml", "composer.json", "Gemfile", ".sln",
-                 "requirements.txt", "wrangler.toml", "wrangler.jsonc", "docker-compose.yml"}
+# One of these names or endings is enough: the folder is a code project and nothing in it moves. Small letters only.
+PROJECT_MARKS = {".git", ".hg", ".svn", "package.json", "package-lock.json", "yarn.lock", "pnpm-workspace.yaml", "deno.json", "tsconfig.json", "angular.json", "manifest.json", "node_modules",
+                 "pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "pipfile", "poetry.lock", "environment.yml", "manage.py", ".venv", "venv", "cargo.toml", "go.mod", "pom.xml",
+                 "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradlew", "androidmanifest.xml", "composer.json", "artisan", "wp-config.php", "wp-content",
+                 "gemfile", "rakefile", "mix.exs", "package.swift", "podfile", "pubspec.yaml", "makefile", "cmakelists.txt", "meson.build", "dockerfile", "docker-compose.yml", "docker-compose.yaml",
+                 "compose.yml", "compose.yaml", "wrangler.toml", "wrangler.jsonc", "platformio.ini", "projectsettings", "project.godot"}
+PROJECT_ENDS = {".sln", ".slnx", ".csproj", ".vbproj", ".fsproj", ".vcxproj", ".xcodeproj", ".xcworkspace", ".uproject", ".unity", ".ino", ".gemspec", ".cabal", ".tf",
+                ".app", ".fcpbundle", ".photoslibrary", ".logicx"}
+# Folders with these names mean a code project only when there is code in them.
+CODE_FOLDERS = {"src", "apps", "packages", "frontend", "backend", "server", "api", "lib", "libs", "include", "services", "modules", "components", "functions"}
+CODE = {".py", ".pyw", ".ipynb", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue", ".svelte", ".css", ".scss", ".php", ".rb", ".go", ".rs", ".java", ".kt", ".swift", ".dart", ".cs", ".vb",
+        ".c", ".cc", ".cpp", ".h", ".hpp", ".m", ".r", ".jl", ".lua", ".pl", ".scala", ".ex", ".hs", ".gd", ".sol", ".asm", ".sql", ".sh", ".ps1", ".bat", ".cmd"}
 SECRET_NAME = re.compile(r"(^\.env)|(^id_(rsa|dsa|ecdsa|ed25519))|\.(pem|key|pfx|p12|kdbx|keystore|jks|ppk)$|client[_-]?secret|"
                          r"credential|passw(or)?d|(^|[ _.-])(api|access|auth|secret)[ _-]?(key|token)|seed[ _-]?phrase|recovery[ _-]?code|"
                          r"passport|aadhaar|aadhar|(^|[ _-])pan[ _-]?card|social[ _-]?security|driving[ _-]?licen|bank[ _-]?statement", re.I)
@@ -101,9 +112,12 @@ def looks_secret(path):
 
 
 class Library:
-    def __init__(self, root):
-        self.root = Path(root).resolve()
+    def __init__(self, root, cfg=None):
+        self.root, self.new = Path(root).resolve(), bool(cfg)
         f = self.root / CONFIG
+        if cfg:  # not written yet: a plan leaves nothing behind
+            self.cfg, self.folders, self.types = cfg, cfg["folders"], cfg["types"]
+            return
         if not f.exists():
             raise Problem(f"No library in {self.root} ({CONFIG} is missing). Start one with: init")
         try:
@@ -153,6 +167,64 @@ class Library:
         if hits:
             raise Problem("More than one work fits: " + "; ".join(w.name for w in hits))
         raise Problem(f'No work called "{text}". Make it with: new "{text}" --kind ...')
+
+    def structure(self):
+        """The folders and files as they are now, with size and time, so a file is known again after it was moved or renamed."""
+        files, folders = {}, []
+        for d, dirs, names in os.walk(self.root):
+            dirs[:] = sorted(x for x in dirs if x != ".library" and x not in SKIP)
+            here = Path(d)
+            folders += [(here / x).relative_to(self.root).as_posix() for x in dirs]
+            for n in sorted(names):
+                p = here / n
+                if here == self.root and n in (CONFIG, FILE_LIST):
+                    continue
+                try:
+                    st = p.stat()
+                    files[p.relative_to(self.root).as_posix()] = [st.st_size, int(st.st_mtime)]
+                except OSError:
+                    files[p.relative_to(self.root).as_posix()] = [-1, 0]
+        return {"when": dt.datetime.now().isoformat(timespec="seconds"), "files": files, "folders": folders}
+
+    def saved(self, which):
+        f = self.root / ".library" / f"structure {which}.json"
+        try:
+            return json.loads(read_text(f)) if f.exists() else None
+        except ValueError:
+            return None
+
+    def save(self, which):
+        f = self.root / ".library" / f"structure {which}.json"
+        f.parent.mkdir(exist_ok=True)
+        f.write_text(json.dumps(self.structure(), ensure_ascii=False, indent=0), encoding="utf-8")
+
+    def remember(self):
+        """Save the structure from before the very first change. Only when nothing is filed yet, so it always shows the old order."""
+        if self.style in ("inside", "own") and not self.history():
+            f = self.root / ".library" / "structure before.json"
+            if f.exists():  # from an earlier time, kept
+                f.replace(f.with_name(f"structure before, until {dt.datetime.now():%Y-%m-%d %H%M%S %f}.json"))
+            self.save("before")
+
+    def moved_since(self, skip=()):
+        """Files that are not in their place from before, as (old place, where the same file is now or None)."""
+        before = self.saved("before")
+        if not before:
+            return []
+        now, by = self.structure()["files"], defaultdict(list)
+        for p, mark in now.items():
+            if p not in before["files"] and p not in skip:
+                by[tuple(mark)].append(p)
+                by[(*mark, p.rsplit("/", 1)[-1])].append(p)
+        out = []
+        for p, mark in before["files"].items():
+            if p not in now:
+                same = by[tuple(mark)]
+                named = by[(*mark, p.rsplit("/", 1)[-1])]
+                hit = named if len(named) == 1 else same if len(same) == 1 else []
+                out.append((p, hit[0] if hit else None))
+        found = Counter(q for _, q in out if q)
+        return [(p, q if q and found[q] == 1 else None) for p, q in out]
 
     def note(self, action, batch, item):
         """Write down one file BEFORE it is touched, so nothing is lost track of if the program is stopped."""
@@ -220,6 +292,12 @@ def cmd_examples(a):
         print(f"{k:13} {v['for']}\n{'':13} kinds of work: {', '.join(v['kinds'])}" + (f"\n{'':13} inside a job, when needed: {', '.join(v['inside'])}" if v["inside"] else ""))
 
 
+def settings(data, name, style, names="keep", kinds=(), words=None):
+    words, before = words or {}, "Finished/" if style == "project" else ""
+    return {"version": 2, "name": name, "style": style, "names": names, "rules": [], "folders": {"inbox": "Inbox", "works": "Works"}, "kinds": list(kinds),
+            "types": {t: {"folder": before + words.get(t, t), "word": words.get(t, t), "extensions": x} for t, x in data["types"].items()}, "statuses": STATUSES}
+
+
 def cmd_init(a):
     data = json.loads(read_text(ASSETS / "examples.json"))
     if a.example and a.example not in data["examples"]:
@@ -247,11 +325,8 @@ def cmd_init(a):
         if not t or not w.strip():
             raise Problem(f'"{pair.strip()}" is not clear. Write for example "Images=Photos". There is: {", ".join(data["types"])}')
         words[t] = clean(w)
-    before = "Finished/" if a.style == "project" else ""
-    folders = {"inbox": "Inbox", "works": "Works"}
-    cfg = {"version": 2, "name": a.name or root.name, "style": a.style, "names": a.names, "rules": [], "folders": folders, "kinds": kinds,
-           "types": {t: {"folder": before + words.get(t, t), "word": words.get(t, t), "extensions": x} for t, x in data["types"].items()},
-           "statuses": STATUSES}
+    cfg = settings(data, a.name or root.name, a.style, a.names, kinds, words)
+    folders = cfg["folders"]
     # An inbox is made only for a user who wants one. Every other folder is made with its first file.
     (root if here or not a.inbox else root / folders["inbox"]).mkdir(parents=True, exist_ok=True)
     (root / CONFIG).write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -281,17 +356,59 @@ New files can wait in a folder called `{folders['inbox']}`. They are sorted late
     print(f"Ready: {root} (style: {a.style}, names: {a.names})")
 
 
+def marked(folder):
+    """The name in this folder that shows it is a code project, or None."""
+    if folder.suffix.lower() in PROJECT_ENDS:
+        return folder.name
+    try:
+        return next((n for n in sorted(os.listdir(folder)) if n.lower() in PROJECT_MARKS or Path(n).suffix.lower() in PROJECT_ENDS), None)
+    except OSError:
+        return None
+
+
 def code_project(folder):
     """The first folder with code marks, looking at this folder and the ones above it."""
-    for p in (folder, *folder.parents):
-        if p != Path.home() and any((p / m).exists() for m in PROJECT_MARKS) or p.suffix.lower() in (".app", ".fcpbundle", ".photoslibrary", ".logicx"):
-            return p
+    return next((p for p in (folder, *folder.parents) if p != Path.home() and p.parent != p and marked(p)), None)
+
+
+def has_code(folder, deep=3):
+    for d, dirs, files in os.walk(folder):
+        if marked(Path(d)) or any(Path(f).suffix.lower() in CODE for f in files):
+            return True
+        dirs[:] = [] if len(Path(d).relative_to(folder).parts) >= deep else dirs
+    return False
+
+
+def what_is(folder):
+    """What a folder is, before anything in it may move: ("code" | "program" | "scripts", the name that shows it), or None.
+
+    code: nothing in it moves, ever. program: a program remembers where its files are.
+    scripts: has files with code but no clear mark. Both stay too, until the user has said what the folder is."""
+    mark = marked(folder)
+    if mark:
+        return "code", mark
+    try:
+        items = sorted(folder.iterdir())
+    except OSError:
+        return None
+    for p in items:
+        if p.name.lower() in CODE_FOLDERS and p.is_dir() and has_code(p):
+            return "code", p.name
+    for kind, ends in (("program", LINKED), ("scripts", CODE)):
+        for p in items:
+            if p.suffix.lower() in ends and p.is_file():
+                return kind, p.name
     return None
 
 
-def linked(folder):
-    """Files of programs that remember where other files are. Moving something here can break them."""
-    return sorted(p.name for p in folder.iterdir() if p.is_file() and p.suffix.lower() in LINKED)
+SAY = {"code": "code project, not touched ({})", "program": "not touched, {} may need its files where they are, also in the folders inside",
+       "scripts": "not touched, has code or scripts ({}). Ask the user what this folder is"}
+
+
+def keeps(base, folder, itself=True):
+    """Is this folder, or one above it below base, something that has to stay whole? Returns (folder, kind, name) or None."""
+    found = [(p, *w) for p in reversed((folder, *folder.parents)) if base in p.parents or itself and p == base == folder for w in [what_is(p)] if w]
+    return next((x for x in found if x[1] == "code"), found[0] if found else None)
 
 
 def inside(base, text):
@@ -316,22 +433,86 @@ def beside(lib, p, files):
     return None
 
 
+class InOrder(argparse.Action):
+    """Keeps --for and --into in the order they were written."""
+    def __call__(self, parser, ns, value, option=None):
+        ns.steps = [*(ns.steps or []), (self.dest, value)]
+
+
+def few(names, n, full=False):
+    """A short list, because long lists cost the user tokens."""
+    names = list(names)
+    return "; ".join(names if full else names[:n]) + (f"; and {len(names) - n} more" if len(names) > n and not full else "")
+
+
+def tidy_library(a):
+    """The library of the folder that was named. If there is none, the folder itself becomes one with the first --apply."""
+    for start in filter(None, (a.library, os.environ.get("WORK_LIBRARY"), a.folders[0], ".")):
+        p = Path(start).expanduser().resolve()
+        for q in (p, *p.parents) if p.is_dir() else ():
+            if (q / CONFIG).exists():
+                return Library(q)
+    root = Path(a.library or a.folders[0]).expanduser().resolve()
+    if not root.is_dir():
+        raise Problem(f"{root} is not a folder.")
+    if root == Path.home() or root.parent == root:
+        raise Problem("A whole home folder or drive is too much. Choose one folder in it.")
+    if code_project(root):
+        raise Problem(f"{code_project(root)} is a code project. Its files stay where they are.")
+    return Library(root, settings(json.loads(read_text(ASSETS / "examples.json")), root.name, "inside"))
+
+
 def cmd_tidy(a):
-    """Sort the loose files of a project into folders inside that same project. Projects are never mixed."""
-    lib, batch, todo, stay = Library.find(a.library), dt.datetime.now().isoformat(), [], []
+    """Sort the loose files of a project into folders inside that same project. Projects are never mixed.
+
+    The assistant says which folders fit each project (--for, --into). Kind of file is never used unless it was asked for (--by-type)."""
+    lib, batch, todo, stay = tidy_library(a), dt.datetime.now().isoformat(), [], []
     if lib.style != "inside":
         raise Problem('This library has another style. "tidy" is for the style "inside".')
-    own = {v["word"].lower() for v in lib.types.values()}
-    folders = []
-    for f in a.folders:
-        top = Path(f).expanduser()
-        top = (top if top.is_absolute() else lib.root / f).resolve()
+    if bool(a.steps) == a.by_type:
+        raise Problem('First understand what each folder is for, then say which folders fit it: --for "Shop" --into "Invoices=invoice*,bill*" --into "Contracts=contract*". '
+                      "Use --by-type only where the kind of file is what matters, for example a film (footage, music, pictures). Nothing was changed.")
+    if a.steps and a.nested:
+        raise Problem("--nested works only with --by-type. Name each project with --for, because every project needs its own folders.")
+
+    def where(f):
+        p = Path(f).expanduser()
+        tries = [p] if p.is_absolute() else [Path(a.folders[0]).expanduser().resolve() / f, lib.root / f, Path.cwd() / f]
+        top = next((t.resolve() for t in tries if t.is_dir()), tries[-1].resolve())
         if not top.is_dir() or top != lib.root and lib.root not in top.parents:
-            raise Problem(f"{top} is not a folder inside {lib.root}.")
+            raise Problem(f"{f} is not a folder inside {lib.root}.")
         if code_project(top):
             raise Problem(f"{code_project(top)} is a code project. Its files stay where they are.")
+        return top
+
+    groups, last = [], None  # [folders, rules]: what goes where in which projects
+    for what, x in a.steps or ():
+        if what == "for":
+            if last != "for":
+                groups.append([[], []])
+            groups[-1][0].append(where(x))
+        else:
+            if not groups:
+                groups.append([[where(f) for f in a.folders], []])
+            to, _, pats = x.partition("=")
+            pats = [q.strip().lower() for q in pats.split(",") if q.strip()]
+            if not pats:
+                raise Problem(f'"{x}" is not clear. Write for example "Invoices=invoice*,bill*".')
+            inside(lib.root, to)  # stops at a place outside
+            groups[-1][1].append((to, pats))
+        last = what
+    if any(not rules for _, rules in groups):
+        raise Problem("After each --for comes at least one --into.")
+    own = {v["word"].lower() for v in lib.types.values()}
+    done = {now.parent for _, now in lib.places() if now}  # folders that were filled before, for example "Invoices"
+    folders = []
+    for top, rules in [(t, rules) for tops, rules in groups for t in tops] or [(where(f), None) for f in a.folders]:
+        hold = keeps(lib.root, top)
+        if hold and top != lib.root and (hold[1] == "code" or not a.also_linked):
+            stay.append(f"{hold[0].relative_to(lib.root)}: " + SAY[hold[1]].format(hold[2]))
+            continue
         if not a.nested:
-            folders.append(top)
+            folders.append((top, rules))
             continue
         for d, dirs, _ in os.walk(top):
             here, keep = Path(d), []
@@ -339,57 +520,97 @@ def cmd_tidy(a):
                 p = here / x
                 if x in SKIP or x.startswith(".") or p.is_symlink():
                     continue
-                if code_project(p):
-                    stay.append(f"{p.relative_to(lib.root)}: code project, not touched")
-                elif x.lower() not in own:
+                w = None if x.lower() in own or p in done else what_is(p)
+                if w and (w[0] == "code" or not a.also_linked):
+                    stay.append(f"{p.relative_to(lib.root)}: " + SAY[w[0]].format(w[1]))
+                elif x.lower() not in own and p not in done:
                     keep.append(x)
             dirs[:] = keep
-            folders.append(here)
-    for folder in dict.fromkeys(folders):
+            folders.append((here, None))
+    seen = set()
+    for folder, rules in folders:
+        if folder in seen:
+            raise Problem(f"{folder.name} is in the plan twice. Put all its --into behind one --for.") if rules else Problem(f"{folder.name} was named twice.")
+        seen.add(folder)
         rel = "this folder" if folder == lib.root else str(folder.relative_to(lib.root))
         files = [p for p in sorted(folder.iterdir()) if p.is_file() and not p.is_symlink() and not p.name.startswith((".", "~$"))
                  and p.name.lower() not in ("desktop.ini", "thumbs.db") and not (folder == lib.root and p.name in (CONFIG, FILE_LIST))]
-        ties = linked(folder)
-        if ties and not a.also_linked:
-            stay.append(f"{rel}: not touched, {ties[0]} may need its files where they are")
+        w = what_is(folder) if folder == lib.root else None
+        if w and (w[0] == "code" or not a.also_linked):
+            stay.append(f"{rel}: the loose files are " + SAY[w[0]].format(w[1]))
             continue
-        frames = Counter(p.suffix.lower() for p in files if re.search(r"\d{3,}$", p.stem))
-        frames = {x for x, c in frames.items() if c > 50}
-        if frames:
-            stay.append(f"{rel}: many numbered {', '.join(sorted(frames))} files, often pictures of one film, they stay together")
-        moves = []
-        for p in files:
-            kind = lib.type_of(p)
-            if p.suffix.lower() in frames and re.search(r"\d{3,}$", p.stem):
-                continue
-            kind = beside(lib, p, files) or kind
-            if looks_secret(p):
-                stay.append(f"{rel}: {p.name} may hold a password, key or ID")
-            elif not kind:
-                stay.append(f"{rel}: {p.name}, unknown kind of file")
-            else:
-                moves.append((p, kind))
-        if len({k for _, k in moves}) < 2 and not a.one_type:
-            if moves:
-                stay.append(f"{rel}: only {lib.word(moves[0][1])}, already tidy")
-            continue
-        todo.append((rel, folder, moves))
-    n = 0
+        moves, private, left = [], [], []
+        if rules:
+            chosen = {p: next((to for to, pats in rules if any(fnmatch.fnmatchcase(p.name.lower(), q) for q in pats)), None) for p in files}
+            mains = defaultdict(list)
+            for q in files:
+                if q.suffix.lower() not in BESIDE:
+                    mains[q.stem.lower()].append(q)
+                    mains[q.name.lower()].append(q)
+            for p in files:  # subtitles and photo edits go where their file goes
+                stem = p.stem.lower()
+                main = next(iter(mains[stem] or mains[stem.rpartition(".")[0]]), None) if p.suffix.lower() in BESIDE else None
+                to = chosen[main] if main else chosen[p]
+                if looks_secret(p):
+                    private.append(p.name)
+                elif to:
+                    moves.append((p, inside(folder, to)))
+                else:
+                    left.append(p.name)
+        else:
+            frames = Counter(p.suffix.lower() for p in files if re.search(r"\d{3,}$", p.stem))
+            frames = {x for x, c in frames.items() if c > 50}
+            if frames:
+                stay.append(f"{rel}: many numbered {', '.join(sorted(frames))} files, often pictures of one film, they stay together")
+            for p in files:
+                kind = beside(lib, p, files) or lib.type_of(p)
+                if p.suffix.lower() in frames and re.search(r"\d{3,}$", p.stem):
+                    continue
+                if looks_secret(p):
+                    private.append(p.name)
+                elif not kind:
+                    left.append(p.name)
+                else:
+                    moves.append((p, folder / lib.word(kind)))
+            if len({t for _, t in moves}) < 2 and not a.one_type:
+                if moves:
+                    stay.append(f"{rel}: only {moves[0][1].name}, already tidy")
+                moves = []
+        if private:
+            stay.append(f"{rel}: may hold a password, key or ID: {few(private, 8, a.full)}")
+        if left:
+            stay.append(f"{rel}: {'not in the plan' if rules else 'unknown kind of file'}: {few(left, 12, a.full)}")
+        if moves:
+            todo.append((rel, folder, moves))
+    if a.apply and lib.new and todo:
+        (lib.root / CONFIG).write_text(json.dumps(lib.cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    n, count = 0, len(lib.structure()["files"]) if a.apply else 0
     for rel, folder, moves in todo:
-        print(f"\n{rel}")
-        for p, kind in moves:
-            same = next((x for x in folder.iterdir() if x.is_dir() and x.name.lower() == lib.word(kind).lower()), None)
+        print(rel)
+        places, went = {}, defaultdict(list)
+        for p, to in moves:
+            if to not in places:  # an existing folder is used, whatever its capital letters
+                places[to] = next((x for x in to.parent.iterdir() if x.name.lower() == to.name.lower() and x.is_dir()), to) if to.parent.is_dir() else to
+            to = places[to]
             try:
-                n += place(lib, p, same or folder / lib.word(kind), dated(p, lib=lib), "tidy", batch, move=True, apply=a.apply, short=folder)
+                ok = place(lib, p, to, dated(p, lib=lib), "tidy", batch, move=True, apply=a.apply, quiet=True)
+                n += ok
+                if ok:
+                    went[to].append(p.name)
+                else:
+                    stay.append(f"{rel}: {p.name} is already in {to.name}, with the same content")
             except OSError as x:
                 stay.append(f"{rel}: {p.name} could not be moved, maybe it is open ({x.strerror})")
+        for to, names in went.items():
+            print(f"  {to.relative_to(folder)} ({len(names)})" + ("" if a.apply else f": {few(names, 12, a.full)}"))
     if stay:
-        print("\nStays as it is:\n" + "\n".join(f"- {x}" for x in stay))
+        print("Stays as it is:\n" + "\n".join(f"- {x}" for x in stay))
     if a.apply:
         refresh(lib)
-        print(f"\n{n} file(s) moved, each inside its own project.")
+        now = len(lib.structure()["files"])
+        print(f"{n} file(s) moved, each inside its own project. {count} files before, {now} files now" + (", nothing is lost." if now == count else ". THE NUMBERS ARE NOT THE SAME, look at it with: structure"))
     else:
-        print(f"\nPLAN ONLY, nothing was changed. {n} file(s) in {len(todo)} project(s) would move inside their own project. Show this to the user. After their yes, run it again with --apply.")
+        print(f"PLAN ONLY, nothing was changed. {n} file(s) in {len(todo)} project(s) would move inside their own project. Show this to the user. After their yes, run the same command with --apply.")
 
 
 def typo(a, b):
@@ -419,21 +640,26 @@ def cmd_new(a):
     print(f"Work made: {w}")
 
 
-def place(lib, src, folder, name, action, batch, move=False, apply=True, short=None):
+def place(lib, src, folder, name, action, batch, move=False, apply=True, quiet=False):
     dst, there = free_name(folder, name, src)
     if there:
-        print(f"  already there: {dst.relative_to(lib.root)}")
+        if not quiet:
+            print(f"  already there: {dst.relative_to(lib.root)}")
         return 0
     if not apply:
-        print(f"  {src.name} -> {dst.relative_to(short)}" if short else f"  {src}\n    -> {dst.relative_to(lib.root)} ({'moves' if move else 'copy, the old file stays'})")
+        if not quiet:
+            print(f"  {src}\n    -> {dst.relative_to(lib.root)} ({'moves' if move else 'copy, the old file stays'})")
         return 1
+    if not (lib.root / ".library" / "history.jsonl").exists() or not (lib.root / ".library" / "history.jsonl").stat().st_size:
+        lib.remember()
     made = [str(p) for p in (folder, *folder.parents) if not p.exists()]
     folder.mkdir(parents=True, exist_ok=True)
     lib.note(action, batch, {"from": str(src), "to": str(dst), "moved": move, "made": made})
     (shutil.move if move else shutil.copy2)(str(src), str(dst))
     if not dst.exists() or not move and not filecmp.cmp(src, dst, shallow=False):
         raise Problem(f"{dst.name} was not written correctly. The old file is still in {src.parent}.")
-    print(f"  {'moved' if move else 'copied'}: {src.name} -> {dst.relative_to(lib.root)}")
+    if not quiet:
+        print(f"  {'moved' if move else 'copied'}: {src.name} -> {dst.relative_to(lib.root)}")
     return 1
 
 
@@ -470,8 +696,15 @@ def cmd_add(a):
     work = lib.find_work(a.work) if a.work else inside(lib.root, a.to) if a.to else None
     if work and code_project(work if work.exists() else lib.root):
         raise Problem(f"{work} is a code project. Its files stay where they are.")
-    for f in a.files:
-        src = Path(f).expanduser().resolve()
+    files = []
+    for f in a.files:  # "*.pdf" works in every terminal
+        p = Path(f).expanduser()
+        files += sorted(x for x in p.parent.glob(p.name) if x.is_file()) if re.search(r"[*?]", p.name) and not p.exists() else [p]
+    if a.name and len(files) > 1:
+        raise Problem("--name works with one file only.")
+    files = [f.resolve() for f in files]
+    for src in files:
+        f = src
         if not src.is_file():
             print(f"  not a file, skipped: {f}")
             continue
@@ -491,10 +724,17 @@ def cmd_add(a):
         elif work:
             to.append(inside(work, a.sub) if a.sub else work / (lib.word(kind) if kind else SCRATCH))
         # A file that already lies in the place that is being sorted moves with the last step. Everything else is copied.
-        moves = (lib.root if lib.style in ("inside", "own") else lib.dir("inbox")) in src.parents
-        if moves and (code_project(src.parent) or linked(src.parent)) and not a.also_linked:
-            print(f"  not touched, a program or project may need it where it is: {src.name}")
+        base = lib.root if lib.style in ("inside", "own") else lib.dir("inbox")
+        moves = base in src.parents
+        hold = keeps(base, src.parent, lib.style in ("inside", "own")) if moves else None
+        if hold and (hold[1] == "code" or not a.also_linked):
+            print(f"  {src.name}: " + SAY[hold[1]].format(hold[2]))
             continue
+        if moves:
+            left = [q.name for q in src.parent.iterdir() if q not in files and q != src and (q.stem.lower() == src.stem.lower() or q.stem.lower().startswith(src.stem.lower() + "."))
+                    and (q.suffix.lower() in BESIDE or src.suffix.lower() in BESIDE)]
+            if left:
+                print(f"  {src.name} belongs together with {', '.join(left)}. Move them in one step.")
         todo += [(src, t, name, t == to[-1] and moves) for t in to]
     need = sum(src.stat().st_size for src, t, name, move in todo if not move and not free_name(t, name, src)[1])
     free = shutil.disk_usage(lib.root).free
@@ -524,7 +764,13 @@ def inbox_files(lib):
 
 def cmd_sort(a):
     lib, n, stay, batch = Library.find(a.library), 0, 0, dt.datetime.now().isoformat()
+    whole = {}
     for src in inbox_files(lib):
+        hold = keeps(lib.dir("inbox"), src.parent, False)
+        if hold:  # a project was dropped here: it is never taken apart
+            stay += hold[0] not in whole
+            whole[hold[0]] = hold
+            continue
         kind = lib.type_of(src)
         if looks_secret(src) or not kind:
             print(f"  stays, {'unknown kind of file' if kind is None and not looks_secret(src) else 'may hold a password, key or ID'}: {src.name}")
@@ -533,11 +779,34 @@ def cmd_sort(a):
         n += place(lib, src, lib.type_dir(kind), dated(src, lib=lib), "sort", batch, move=True, apply=a.apply)
         if a.apply:
             drop_empty(lib, src.parent)
+    for p, kind, name in whole.values():
+        print(f"  stays whole, {p.name}: " + SAY[kind].format(name))
     if a.apply:
         refresh(lib)
         print(f"{n} moved, {stay} need a decision.")
     else:
         print(f"PLAN ONLY, nothing was changed. {n} can be sorted, {stay} need a decision. Show this to the user. After their yes, run it again with --apply.")
+
+
+def cmd_learn(a):
+    """Teach the library kinds of files it does not know: ".pes=Sewing patterns"."""
+    lib = Library.find(a.library)
+    cfg = json.loads(read_text(lib.root / CONFIG))
+    for pair in a.pairs:
+        e, _, w = pair.partition("=")
+        e = "." + e.strip().lower().lstrip(".*")
+        if len(e) < 2 or not w.strip():
+            raise Problem(f'"{pair}" is not clear. Write for example ".pes=Sewing patterns".')
+        w = clean(w)
+        kind = next((k for k, v in cfg["types"].items() if w.lower() in (k.lower(), v.get("word", k).lower())), None)
+        for v in cfg["types"].values():
+            v["extensions"] = [x for x in v["extensions"] if x != e]
+        if not kind:
+            kind = w
+            cfg["types"][w] = {"folder": ("Finished/" if lib.style == "project" else "") + w, "word": w, "extensions": []}
+        cfg["types"][kind]["extensions"].append(e)
+        print(f"{e} belongs to {cfg['types'][kind].get('word', kind)} now.")
+    (lib.root / CONFIG).write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def cmd_where(a):
@@ -560,24 +829,42 @@ def cmd_where(a):
 def cmd_undo(a):
     lib = Library.find(a.library)
     old = lib.history()
-    if not old:
+    if not old and not (a.all and lib.moved_since()):
         raise Problem("Nothing to undo.")
     steps = old if a.all else [i for i in old if i["batch"] == old[-1]["batch"]]
     show, back, made = a.all and not a.apply, 0, []
+    sure = {Path(i["to"]).relative_to(lib.root).as_posix() for i in old if i["moved"] and lib.root in Path(i["to"]).parents and Path(i["to"]).exists()}
+    known = {str(lib.root / p): lib.root / q for p, q in lib.moved_since(sure) if q} if a.all else {}
+    gone, went = set(), defaultdict(list)
     for i in reversed(steps):
         src, dst = Path(i["from"]), Path(i["to"])
         if not dst.exists():
+            if i["moved"] and str(src) in known:
+                continue  # was renamed or moved by hand later; the structure from before knows it, see below
             if not (i["moved"] and src.exists()):
                 print(f"  not in its place any more, left alone: {dst.name}")
             continue
         # A moved file goes back to its old folder. A copy is put aside, never deleted; its original never left.
         target, _ = free_name(*((src.parent, src.name) if i["moved"] else (lib.root / ".library" / "undone", dst.name)))
-        print(f"  {dst.relative_to(lib.root)} -> {target}")
+        went[target.parent].append(dst.name)
         back += 1
+        gone.add(dst)
         if not show:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(dst), str(target))
-            made += i.get("made", [str(dst.parent)])
+        made += i.get("made", [str(dst.parent)])
+    for src, dst in known.items():
+        src = Path(src)
+        if dst in gone or not dst.exists() or src.exists():
+            continue
+        went[src.parent].append(f"{dst.name} (was {src.name}, found with the structure from before)")
+        back += 1
+        if not show:
+            src.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(dst), str(src))
+    for d, names in went.items():
+        print(f"  back to {'this folder' if d == lib.root else d.relative_to(lib.root) if lib.root in d.parents else d} ({len(names)}): {few(names, 6)}")
+    made += [i_made for i in steps for i_made in i.get("made", [])]
     if show:
         print(f"PLAN ONLY, nothing was changed. {back} file(s) would go back. Show this to the user. After their yes, run it again with --apply.")
         return
@@ -590,12 +877,35 @@ def cmd_undo(a):
         f.writelines(json.dumps(i, ensure_ascii=False) + "\n" for i in steps)
     keep = [] if a.all else [i for i in old if i["batch"] != old[-1]["batch"]]
     f = lib.root / ".library" / "history.jsonl"
-    f.write_text("".join(x + "\n" for x in [x for x in read_text(f).splitlines() if x.strip()][:len(keep)]), encoding="utf-8")
+    f.write_text("".join(x + "\n" for x in [x for x in (read_text(f) if f.exists() else "").splitlines() if x.strip()][:len(keep)]), encoding="utf-8")
     refresh(lib)
-    print(f"Undone: {'everything' if a.all else 'the last step, ' + old[-1]['action'] + ' from ' + old[-1]['when']}, {back} file(s).")
+    if a.all and lib.saved("before"):
+        before, now = lib.saved("before"), lib.structure()
+        for d in before["folders"]:
+            (lib.root / d).mkdir(parents=True, exist_ok=True)  # also a folder that was empty before
+        lost = [p for p in before["files"] if p not in now["files"]]
+        other = [p for p, m in before["files"].items() if p in now["files"] and now["files"][p] != m]
+        new = [p for p in now["files"] if p not in before["files"]]
+        print(f"Compared with the structure from before: {len(before['files']) - len(lost)} of {len(before['files'])} files are in their old place."
+              + ("" if lost or other or new else " Everything is exactly as it was."))
+        for title, rows in (("NOT in the old place, tell the user", lost), ("Changed since then", other), ("Did not exist before", new)):
+            if rows:
+                print(f"{title}:\n" + "\n".join(f"  - {x}" for x in rows[:20]) + (f"\n  - and {len(rows) - 20} more" if len(rows) > 20 else ""))
+    print(f"Undone: {'everything' if a.all or not old else 'the last step, ' + old[-1]['action'] + ' from ' + old[-1]['when']}, {back} file(s).")
     if a.all:
         print("Still there: the library folder and the job folders with their ABOUT.md notes. Copies are in .library/undone." if lib.style == "project"
               else "Still there: library.json and the hidden .library folder with the notes.")
+
+
+def cmd_structure(a):
+    """Show the folders from before the first change and the folders now."""
+    lib = Library.find(a.library)
+    before = lib.saved("before")
+    if not before:
+        raise Problem("Nothing was changed yet, so there is no structure from before.")
+    for title, s in ((f"Before ({before['when'][:16].replace('T', ' ')})", before), ("Now", lib.structure())):
+        rows = sorted([(tuple(p.split("/")), True) for p in s["folders"]] + [(tuple(p.split("/")), False) for p in s["files"]], key=lambda r: [x.lower() for x in r[0]])
+        print(f"\n{title}: {len(s['files'])} files\n" + "\n".join("  " * len(p) + p[-1] + ("/" if d else "") for p, d in rows[:a.limit]) + (f"\n  and {len(rows) - a.limit} more lines, use --limit" if len(rows) > a.limit else ""))
 
 
 def size(n):
@@ -607,13 +917,14 @@ def cmd_scan(a):
     if not root.is_dir():
         raise Problem(f"{root} is not a folder.")
     ext = {e: t for t, es in json.loads(read_text(ASSETS / "examples.json"))["types"].items() for e in es}
-    per, sizes, secrets, same, equal, seq, projects, big = defaultdict(Counter), Counter(), [], defaultdict(list), defaultdict(list), [], [], []
+    per, sizes, secrets, same, equal, seq, projects, big, found, odd = defaultdict(Counter), Counter(), [], defaultdict(list), defaultdict(list), [], [], [], [], Counter()
     for d, dirs, files in os.walk(root):
         here = Path(d)
         rel = here.relative_to(root)
-        marks = PROJECT_MARKS & set(files + dirs)
-        if marks and here != root:
-            projects.append(f"{rel} ({sorted(marks)[0]})")
+        w = what_is(here)
+        if w and w[0] == "code" and not any(x in here.parents for x in found):
+            found.append(here)
+            projects.append(f"{'THIS WHOLE FOLDER' if here == root else rel} ({w[1]})")
         dirs[:] = sorted(x for x in dirs if x not in SKIP and not (here / x).is_symlink())
         files.sort()  # the same order on every computer
         top = rel.parts[0] if rel.parts else "(loose files)"
@@ -629,6 +940,8 @@ def cmd_scan(a):
                 continue
             per[top][ext.get(p.suffix.lower(), "Other")] += 1
             sizes[top] += s
+            if p.suffix.lower() not in ext and p.suffix.lower() not in CODE and found[-1:] != [here] and not any(x in here.parents for x in found):
+                odd[p.suffix.lower() or "(no ending)"] += 1
             if SECRET_NAME.search(f):
                 secrets.append(str(rel / f))
             if 0 < s < 50_000_000 and not online_only(p):
@@ -637,31 +950,37 @@ def cmd_scan(a):
                 same[s, f.lower()].append(str(rel / f))
             if s > 200_000_000:
                 big.append((s, str(rel / f)))
-    print(f"# {root}\nRead only. Nothing was changed. Free on this drive: {size(shutil.disk_usage(root).free)}\n\n## Folders")
-    for t, n in sizes.most_common():
-        print(f"- {t}: {size(n)}; " + ", ".join(f"{k} {v}" for k, v in per[t].most_common(6)))
-    print("\n## Tree, with the files that lie directly in each folder")
+    print(f"# {root}\nRead only, nothing was changed. {sum(sum(c.values()) for c in per.values())} files, {size(sum(sizes.values()))}. Free on this drive: {size(shutil.disk_usage(root).free)}\n\n## Folders, with the files that lie directly in them")
     lines = []
     for d, dirs, files in os.walk(root):
         here = Path(d)
         rel = here.relative_to(root)
         dirs[:] = sorted(x for x in dirs if x not in SKIP and not x.startswith(".") and not (here / x).is_symlink())
-        kinds = Counter(ext.get(Path(f).suffix.lower(), "Other") for f in files if not f.startswith("."))
-        note = ""
-        if rel.parts and PROJECT_MARKS & set(files + dirs + os.listdir(here)):
-            note, dirs[:] = " [code project, stays as it is]", []
-        elif any(Path(f).suffix.lower() in LINKED for f in files):
-            note = " [a program may need these files where they are]"
+        loose = [f for f in sorted(files) if not f.startswith(".") and not (rel == Path(".") and f in (CONFIG, FILE_LIST))]
+        w, note, text = what_is(here), "", ""
+        if w:
+            note = {"code": f" [code project ({w[1]}), nothing in it moves]", "program": f" [belongs to a program ({w[1]}), its files and folders stay]",
+                    "scripts": f" [has code or scripts ({w[1]}), ask what it is]"}[w[0]]
+            if w[0] == "code" and rel.parts:
+                dirs[:] = []
         if len(rel.parts) >= a.depth and dirs:
             note += f" [{len(dirs)} more folder(s) inside]"
             dirs[:] = []
-        lines.append("  " * len(rel.parts) + f"- {here.name}: " + (", ".join(f"{k} {v}" for k, v in kinds.most_common()) or "no loose files") + note)
+        if loose and not (w and w[0] == "code"):
+            shown = [f for f in loose if not SECRET_NAME.search(f)]
+            step = max(1, len(shown) // a.names) if len(shown) > a.names else 1
+            text = f" {len(loose)} files: " + "; ".join(shown[::step][:a.names]) + (" ... (examples)" if len(shown) > a.names else "")
+        elif not loose and not dirs and not w:
+            text = " empty"
+        lines.append("  " * len(rel.parts) + f"- {here.name}/{note}{text}")
     print("\n".join(lines[:a.limit * 6]) + (f"\n- and {len(lines) - a.limit * 6} more folders, use --limit" if len(lines) > a.limit * 6 else ""))
     def part(title, rows):
         if rows:
             print(f"\n## {title}")
             print("\n".join(f"- {r}" for r in rows[:a.limit]) + (f"\n- and {len(rows) - a.limit} more" if len(rows) > a.limit else ""))
-    part("Projects: do not move these", projects)
+    if len(lines) > a.limit * 6:
+        part("Code projects: do not move anything in these", projects)
+    part("Kinds of files the script does not know: name them with --into, or ask what they are", [f"{k}: {n}" for k, n in odd.most_common()])
     twins = defaultdict(list)
     for s, ps in equal.items():
         for p in ps if len(ps) > 1 else ():
@@ -834,6 +1153,8 @@ def cmd_backup(a):
 def refresh(lib):
     """Bring the list of old and new places up to date."""
     f, filed = lib.root / FILE_LIST, list(lib.places())
+    if lib.saved("before"):
+        lib.save("after")
     if filed or f.exists():
         cell = lambda s: "'" + s if s[:1] in "=+-@" else s  # Excel must not run a file name as a formula
         buf = io.StringIO()
@@ -859,7 +1180,7 @@ def main(argv=None):
         return s
     sub("examples", cmd_examples, "show example kinds of work, for ideas", False)
     s = sub("scan", cmd_scan, "look at a messy folder, change nothing", False)
-    s.add_argument("folder"); s.add_argument("--limit", type=int, default=15); s.add_argument("--depth", type=int, default=5, help="how many folders deep the tree goes")
+    s.add_argument("folder"); s.add_argument("--names", type=int, default=15, help="how many file names to show for each folder"); s.add_argument("--limit", type=int, default=15); s.add_argument("--depth", type=int, default=5, help="how many folders deep the tree goes")
     s = sub("safe", cmd_safe, "look for secrets before publishing a folder", False)
     s.add_argument("folder"); s.add_argument("--words", help="file with private words, one on each line"); s.add_argument("--allow-personal", action="store_true", help="do not report email addresses and personal folders")
     s = sub("init", cmd_init, "make a new library", False)
@@ -876,11 +1197,17 @@ def main(argv=None):
     s.add_argument("files", nargs="+"); s.add_argument("--work"); s.add_argument("--sub", help="folder inside the work"); s.add_argument("--type"); s.add_argument("--name")
     s.add_argument("--finished", action="store_true", help="also copy to the file type folder"); s.add_argument("--not-secret", action="store_true", help="only after the user said the file is not private"); s.add_argument("--apply", action="store_true", help="do it; without this only the plan is shown")
     s.add_argument("--to", help='any folder in the library, also nested: "Client A/Logo job"'); s.add_argument("--also-linked", action="store_true", help="only after the user knows that a program may lose its files")
-    s = sub("tidy", cmd_tidy, "sort loose files inside their own project; --apply moves them"); s.add_argument("folders", nargs="+", help="project folders")
+    s = sub("tidy", cmd_tidy, "sort loose files inside their own project; --apply moves them"); s.add_argument("folders", nargs="+", help="the folder with the projects, or one project")
+    s.add_argument("--for", dest="for", action=InOrder, metavar="PROJECT", help="the project that the next --into are for; more than one --for in a row share the same folders")
+    s.add_argument("--full", action="store_true", help="show every file name"); s.set_defaults(steps=None)
+    s.add_argument("--into", dest="into", action=InOrder, metavar="FOLDER=NAMES", help='the folders that fit this project, use it once for each: "Invoices=invoice*,bill*". The first one that fits counts')
+    s.add_argument("--by-type", action="store_true", help="folders by kind of file, only where that is what matters, for example a film or a photo job")
     s.add_argument("--nested", action="store_true", help="also every project inside these folders"); s.add_argument("--one-type", action="store_true", help="also folders that hold one type of file only")
     s.add_argument("--also-linked", action="store_true", help="only after the user knows that a program may lose its files"); s.add_argument("--apply", action="store_true")
     s = sub("sort", cmd_sort, "show where inbox files go; --apply moves them"); s.add_argument("--apply", action="store_true")
+    s = sub("learn", cmd_learn, "teach it a kind of file it does not know"); s.add_argument("pairs", nargs="+", help='".pes=Sewing patterns"')
     s = sub("where", cmd_where, "find a file by its old or new name, or its old folder"); s.add_argument("text")
+    s = sub("structure", cmd_structure, "show the folders before the first change and now"); s.add_argument("--limit", type=int, default=200)
     s = sub("undo", cmd_undo, "take back the last step"); s.add_argument("--all", action="store_true", help="put every file back, as it was before the library"); s.add_argument("--apply", action="store_true", help="needed with --all, after the user saw the plan")
     sub("check", cmd_check, "list what needs attention")
     s = sub("backup", cmd_backup, "copy the library to another drive"); s.add_argument("--to", required=True); s.add_argument("--same-drive", action="store_true")
